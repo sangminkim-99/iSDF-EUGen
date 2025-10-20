@@ -7,6 +7,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from torch.autograd import grad
+from EUGen.src.eugen import NNK_Relu, gaussian_orthogonal_random_matrix
 
 
 def gradient(inputs, outputs):
@@ -51,13 +52,104 @@ def chunks(
 def fc_block(in_f, out_f):
     return torch.nn.Sequential(
         torch.nn.Linear(in_f, out_f),
-        torch.nn.Softplus(beta=100)
+        # torch.nn.Softplus(beta=100)
+        torch.nn.ReLU(),
     )
 
 
 def init_weights(m, init_fn=torch.nn.init.xavier_normal_):
     if isinstance(m, torch.nn.Linear):
         init_fn(m.weight)
+
+
+class SDFMap_EUGen(nn.Module):
+    def __init__(
+        self,
+        positional_encoding,
+        hidden_size=256,
+        hidden_layers_block=1,
+        scale_output=1.0,
+        num_rfs=64,
+        # Default values are below
+        use_nonlinearity=False,
+        weight_nonlinearity=False,
+        orthogonal=True,
+        normalize=False,
+        normalization_constant=None,
+        constant=0,
+        model_device="cuda",
+    ):
+        super(SDFMap_EUGen, self).__init__()
+        self.scale_output = scale_output
+        self.positional_encoding = positional_encoding
+        embedding_size = self.positional_encoding.embedding_size
+
+        self.num_rfs = num_rfs
+        self.weight_nonlinearity = weight_nonlinearity
+        self.orthogonal = orthogonal
+        self.normalize = normalize
+        self.normalization_constant = normalization_constant
+        self.constant = constant
+        self.model_device = model_device
+
+        assert (
+            hidden_layers_block == 2
+        ), "Only 2 hidden layers are supported for EUGen experiments"
+
+        def init_EUGen():
+            EUGen_layer = NNK_Relu(
+                input_weights=None,
+                num_rfs=num_rfs,
+                dim=hidden_size,
+                model_device=model_device,
+                projection_matrix=None,
+                weight_nonlinearity=weight_nonlinearity,
+                normalize=normalize,
+                normalization_constant=normalization_constant,
+                constant=constant,
+            )
+
+            EUGen_layer.projection_matrix.requires_grad = True
+
+            return EUGen_layer
+
+        self.in_layer = fc_block(embedding_size, hidden_size)
+
+        self.mid1 = torch.nn.Sequential(
+            init_EUGen(),
+            nn.Linear(hidden_size, hidden_size),
+        )
+
+        self.cat_layer = fc_block(hidden_size + embedding_size, hidden_size)
+
+        self.mid2 = torch.nn.Sequential(
+            init_EUGen(),
+            nn.Linear(hidden_size, hidden_size),
+            nn.ReLU(),
+        )
+
+        self.out_alpha = torch.nn.Linear(hidden_size, 1)
+
+        self.apply(init_weights)
+
+    def forward(self, x, noise_std=None, pe_mask=None, sdf1=None):
+        x_pe = self.positional_encoding(x)
+        if pe_mask is not None:
+            x_pe = torch.mul(x_pe, pe_mask)
+
+        fc1 = self.in_layer(x_pe)
+        fc2 = self.mid1(fc1)
+        fc2_x = torch.cat((fc2, x_pe), dim=-1)
+        fc3 = self.cat_layer(fc2_x)
+        fc4 = self.mid2(fc3)
+        raw = self.out_alpha(fc4)
+
+        if noise_std is not None:
+            noise = torch.randn(raw.shape, device=x.device) * noise_std
+            raw = raw + noise
+        alpha = raw * self.scale_output
+
+        return alpha.squeeze(-1)
 
 
 class SDFMap(nn.Module):

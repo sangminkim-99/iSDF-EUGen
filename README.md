@@ -1,3 +1,34 @@
+# iSDF-EUGen
+
+**iSDF with EUGen: Efficient, Unified, and General Dense Layers ([paper](#), [code](https://github.com/arijitthegame/EUGen#))**
+
+---
+
+## 🧩 Overview
+This repository integrates **EUGen** — *Efficient, Unified, and General Dense Layers* — into a **iSDF** for enhanced efficiency.
+
+---
+
+## ⚙️ Installation
+
+```bash
+# Clone the repository with submodules
+git clone --recurse-submodules git@github.com:sangminkim-99/iSDF-EUGen.git
+cd iSDF-EUGen
+
+# Add EUGen to PYTHONPATH for import without installation
+export PYTHONPATH=$(pwd)/EUGen/src:${PYTHONPATH}
+```
+
+## 🚀 Usage
+
+```bash
+# Run iSDF with EUGen (update dataset path as needed)
+cd isdf/train
+python train.py --config configs/replicaCAD_EUGen.json --headless --expname EUGen
+```
+
+
 <h1 align="center">
   iSDF
 </h1>

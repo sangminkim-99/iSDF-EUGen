@@ -256,6 +256,9 @@ class Trainer():
         self.gauss_embed_std = embed_config["gauss_embed_std"]
         self.optim_embedding = bool(embed_config["optim_embedding"])
 
+        self.use_EUGen = bool(self.config["model"]["use_EUGen"]) if "use_EUGen" in self.config["model"] else False
+        self.num_rfs = self.config["model"]["num_rfs"] if "num_rfs" in self.config["model"] else 256
+
         # Evaluation
         self.do_vox_comparison = (
             bool(self.config["eval"]["do_vox_comparison"])
@@ -425,12 +428,22 @@ class Trainer():
             transform=self.inv_bounds_transform,
         )
 
-        self.sdf_map = fc_map.SDFMap(
-            positional_encoding,
-            hidden_size=self.hidden_feature_size,
-            hidden_layers_block=self.hidden_layers_block,
-            scale_output=self.scale_output,
-        ).to(self.device)
+        if self.use_EUGen:
+            self.sdf_map = fc_map.SDFMap_EUGen(
+                positional_encoding,
+                hidden_size=self.hidden_feature_size,
+                hidden_layers_block=self.hidden_layers_block,
+                scale_output=self.scale_output,
+                num_rfs=self.num_rfs,
+                model_device=self.device
+            ).to(self.device)
+        else:
+            self.sdf_map = fc_map.SDFMap(
+                positional_encoding,
+                hidden_size=self.hidden_feature_size,
+                hidden_layers_block=self.hidden_layers_block,
+                scale_output=self.scale_output,
+            ).to(self.device)
 
         self.optimiser = optim.AdamW(
             self.sdf_map.parameters(),
